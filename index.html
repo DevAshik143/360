@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>360° Product Viewer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+
+        .viewer-container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        .viewer-main {
+            position: relative;
+            width: 100%;
+            height: 600px;
+            background: #000;
+            overflow: hidden;
+            cursor: grab;
+            touch-action: none;
+        }
+
+        .viewer-main.dragging {
+            cursor: grabbing;
+        }
+
+        .viewer-image {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            transition: opacity 0.1s ease;
+            user-select: none;
+            -webkit-user-select: none;
+            pointer-events: none;
+        }
+
+        .viewer-image.hidden {
+            opacity: 0;
+        }
+
+        .loader {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 40px;
+            height: 40px;
+            border: 3px solid #333;
+            border-top: 3px solid #007bff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            z-index: 10;
+        }
+
+        .loader.hidden {
+            display: none;
+        }
+
+        @keyframes spin {
+            0% { transform: translate(-50%, -50%) rotate(0deg); }
+            100% { transform: translate(-50%, -50%) rotate(360deg); }
+        }
+
+        .error-message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #fff;
+            text-align: center;
+            z-index: 10;
+            display: none;
+        }
+
+        .controls {
+            padding: 20px;
+            background: #fff;
+            border-top: 1px solid #eee;
+        }
+
+        .controls-row {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+
+        .btn {
+            background: #007bff;
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            padding: 10px 16px;
+            cursor: pointer;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: #0056b3;
+            transform: translateY(-1px);
+        }
+
+        .btn:active {
+            transform: translateY(0);
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+        }
+
+        .btn-secondary:hover {
+            background: #545b62;
+        }
+
+        .progress-container {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .progress-label {
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 6px;
+            background: #e9ecef;
+            border-radius: 3px;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: #007bff;
+            border-radius: 3px;
+            transition: width 0.1s ease;
+        }
+
+        .zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .zoom-level {
+            font-size: 12px;
+            color: #666;
+            min-width: 50px;
+            text-align: center;
+        }
+
+        .fullscreen-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            background: #000;
+            z-index: 1000;
+            display: none;
+        }
+
+        .fullscreen-overlay.active {
+            display: block;
+        }
+
+        .fullscreen-viewer {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+
+        .fullscreen-close {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            z-index: 1001;
+            background: rgba(0, 0, 0, 0.5);
+            color: #fff;
+            border: none;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            cursor: pointer;
+            font-size: 20px;
+        }
+
+        .status {
+            font-size: 12px;
+            color: #666;
+        }
+
+        /* Mobile responsiveness */
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+
+            .viewer-main {
+                height: 400px;
+            }
+
+            .controls {
+                padding: 15px;
+            }
+
+            .controls-row {
+                gap: 10px;
+            }
+
+            .btn {
+                padding: 8px 12px;
+                font-size: 13px;
+            }
+
+            .progress-container {
+                min-width: 150px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .controls-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .zoom-controls {
+                justify-content: center;
+            }
+        }
+
+        /* SVG Icons */
+        .icon {
+            width: 16px;
+            height: 16px;
+        }
+    </style>
+</head>
+<body>
+    <!-- 360° Product Viewer Container -->
+    <div class="viewer-container">
+        <!-- Main viewer area -->
+        <div class="viewer-main" id="viewerMain" tabindex="0" role="img" aria-label="360 degree product viewer">
+            <div class="loader" id="loader"></div>
+            <div class="error-message" id="errorMessage">
+                <p>Failed to load images</p>
+                <button class="btn" onclick="viewer.reload()">Retry</button>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls">
+            <div class="controls-row">
+                <button class="btn" id="playPauseBtn" aria-label="Play or pause rotation">
+                    <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M8 5v14l11-7z"/>
+                    </svg>
+                    Play
+                </button>
+
+                <div class="progress-container">
+                    <div class="progress-label">Frame: <span id="frameCounter">1 / 40</span></div>
+                    <div class="progress-bar" id="progressBar" role="slider" aria-label="Frame scrubber" tabindex="0">
+                        <div class="progress-fill" id="progressFill"></div>
+                    </div>
+                </div>
+
+                <button class="btn btn-secondary" id="fullscreenBtn" aria-label="Toggle fullscreen">
+                    <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                        <path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>
+                    </svg>
+                    Fullscreen
+                </button>
+            </div>
+
+            <div class="controls-row">
+                <div class="zoom-controls">
+                    <button class="btn btn-secondary" id="zoomOutBtn" aria-label="Zoom out">
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 13H5v-2h14v2z"/>
+                        </svg>
+                    </button>
+                    <div class="zoom-level" id="zoomLevel">100%</div>
+                    <button class="btn btn-secondary" id="zoomInBtn" aria-label="Zoom in">
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>
+                        </svg>
+                    </button>
+                    <button class="btn btn-secondary" id="zoomResetBtn" aria-label="Reset zoom">Reset</button>
+                </div>
+
+                <div class="status" id="status">Ready</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Fullscreen overlay -->
+    <div class="fullscreen-overlay" id="fullscreenOverlay">
+        <button class="fullscreen-close" id="fullscreenClose" aria-label="Close fullscreen">×</button>
+        <div class="fullscreen-viewer" id="fullscreenViewer"></div>
+    </div>
+
+    <script>
+        /**
+         * 360° Product Viewer
+         * 
+         * IMAGE CONFIGURATION:
+         * Choose one of the two methods below to configure your images:
+         * 
+         * METHOD 1: Base URL Pattern (recommended)
+         * Set useImageArray to false and configure baseUrl and imageExtension
+         * Example: baseUrl = "https://example.com/product_" will load product_01.jpg, product_02.jpg, etc.
+         */
+        const CONFIG = {
+            // Set to false to use base URL pattern, true to use explicit array
+            useImageArray: false,
+            
+            // METHOD 1: Base URL Pattern Configuration
+            baseUrl: "https://picsum.photos/seed/", // Base URL for images
+            imageExtension: "/800/600", // File extension/parameters
+            frameCount: 40, // Total number of frames
+            zeroPadding: 2, // Number of digits (01, 02, 03...)
+            
+            // METHOD 2: Explicit Image Array
+            // Replace with your actual image URLs if using array method
+            imageUrls: [
+                "https://picsum.photos/seed/1/800/600",
+                "https://picsum.photos/seed/2/800/600",
+                // Add more URLs here...
+            ],
+            
+            // Viewer settings
+            autoplay: false,
+            autoplaySpeed: 100, // milliseconds between frames
+            preloadBuffer: 5, // Number of frames to preload ahead/behind
+            maxZoom: 3,
+            minZoom: 0.5,
+            zoomStep: 0.2,
+        };
+
+        class ProductViewer360 {
+            constructor() {
+                this.currentFrame = 0;
+                this.frameCount = CONFIG.useImageArray ? CONFIG.imageUrls.length : CONFIG.frameCount;
+                this.images = new Map(); // Cache for loaded images
+                this.isPlaying = false;
+                this.playInterval = null;
+                this.isDragging = false;
+                this.lastX = 0;
+                this.lastY = 0;
+                this.dragStartFrame = 0;
+                this.zoom = 1;
+                this.panX = 0;
+                this.panY = 0;
+                this.isFullscreen = false;
+                this.loadedCount = 0;
+
+                this.init();
+            }
+
+            init() {
+                this.setupDOM();
+                this.bindEvents();
+                this.preloadInitialFrames();
+                this.updateUI();
+            }
+
+            setupDOM() {
+                this.container = document.getElementById('viewerMain');
+                this.loader = document.getElementById('loader');
+                this.errorMessage = document.getElementById('errorMessage');
+                this.playPauseBtn = document.getElementById('playPauseBtn');
+                this.progressBar = document.getElementById('progressBar');
+                this.progressFill = document.getElementById('progressFill');
+                this.frameCounter = document.getElementById('frameCounter');
+                this.fullscreenBtn = document.getElementById('fullscreenBtn');
+                this.fullscreenOverlay = document.getElementById('fullscreenOverlay');
+                this.fullscreenClose = document.getElementById('fullscreenClose');
+                this.fullscreenViewer = document.getElementById('fullscreenViewer');
+                this.zoomInBtn = document.getElementById('zoomInBtn');
+                this.zoomOutBtn = document.getElementById('zoomOutBtn');
+                this.zoomResetBtn = document.getElementById('zoomResetBtn');
+                this.zoomLevel = document.getElementById('zoomLevel');
+                this.status = document.getElementById('status');
+
+                // Create initial image element
+                this.createImageElement(this.currentFrame);
+            }
+
+            bindEvents() {
+                // Play/Pause button
+                this.playPauseBtn.addEventListener('click', () => this.togglePlay());
+
+                // Progress bar scrubbing
+                this.progressBar.addEventListener('click', (e) => this.scrubToPosition(e));
+                this.progressBar.addEventListener('keydown', (e) => this.handleProgressKeydown(e));
+
+                // Mouse drag events
+                this.container.addEventListener('mousedown', (e) => this.startDrag(e));
+                document.addEventListener('mousemove', (e) => this.drag(e));
+                document.addEventListener('mouseup', () => this.endDrag());
+
+                // Touch events
+                this.container.addEventListener('touchstart', (e) => this.startDrag(e), { passive: false });
+                this.container.addEventListener('touchmove', (e) => this.drag(e), { passive: false });
+                this.container.addEventListener('touchend', () => this.endDrag());
+
+                // Zoom events
+                this.container.addEventListener('wheel', (e) => this.handleWheel(e), { passive: false });
+                this.container.addEventListener('gesturestart', (e) => this.handleGestureStart(e));
+                this.container.addEventListener('gesturechange', (e) => this.handleGestureChange(e));
+                this.container.addEventListener('gestureend', (e) => this.handleGestureEnd(e));
+
+                // Double tap/click for zoom reset
+                this.container.addEventListener('dblclick', () => this.resetZoom());
+                let lastTap = 0;
+                this.container.addEventListener('touchend', (e) => {
+                    const currentTime = new Date().getTime();
+                    const tapLength = currentTime - lastTap;
+                    if (tapLength < 500 && tapLength > 0) {
+                        this.resetZoom();
+                        e.preventDefault();
+                    }
+                    lastTap = currentTime;
+                });
+
+                // Zoom controls
+                this.zoomInBtn.addEventListener('click', () => this.zoomIn());
+                this.zoomOutBtn.addEventListener('click', () => this.zoomOut());
+                this.zoomResetBtn.addEventListener('click', () => this.resetZoom());
+
+                // Fullscreen
+                this.fullscreenBtn.addEventListener('click', () => this.toggleFullscreen());
+                this.fullscreenClose.addEventListener('click', () => this.exitFullscreen());
+
+                // Keyboard controls
+                this.container.addEventListener('keydown', (e) => this.handleKeydown(e));
+
+                // Prevent context menu on images
+                this.container.addEventListener('contextmenu', (e) => e.preventDefault());
+
+                // Handle fullscreen change
+                document.addEventListener('fullscreenchange', () => this.handleFullscreenChange());
+                document.addEventListener('webkitfullscreenchange', () => this.handleFullscreenChange());
+            }
+
+            /**
+             * Generate image URL for a given frame number
+             */
+            getImageUrl(frameIndex) {
+                if (CONFIG.useImageArray) {
+                    return CONFIG.imageUrls[frameIndex];
+                } else {
+                    const paddedNumber = String(frameIndex + 1).padStart(CONFIG.zeroPadding, '0');
+                    return CONFIG.baseUrl + paddedNumber + CONFIG.imageExtension;
+                }
+            }
+
+            /**
+             * Create and load an image element for a specific frame
+             */
+            createImageElement(frameIndex) {
+                if (this.images.has(frameIndex)) {
+                    return this.images.get(frameIndex);
+                }
+
+                const img = document.createElement('img');
+                img.className = 'viewer-image';
+                img.style.display = 'none';
+                img.draggable = false;
+
+                const imageUrl = this.getImageUrl(frameIndex);
+                
+                img.onload = () => {
+                    this.loadedCount++;
+                    img.style.display = 'block';
+                    this.updateStatus();
+                    
+                    // Hide loader when first image loads
+                    if (frameIndex === this.currentFrame) {
+                        this.loader.classList.add('hidden');
+                        this.errorMessage.style.display = 'none';
+                    }
+                    
+                    // Preload adjacent frames
+                    this.preloadAdjacentFrames(frameIndex);
+                };
+
+                img.onerror = () => {
+                    console.error('Failed to load image:', imageUrl);
+                    if (frameIndex === this.currentFrame) {
+                        this.loader.classList.add('hidden');
+                        this.errorMessage.style.display = 'block';
+                    }
+                };
+
+                img.src = imageUrl;
+                this.container.appendChild(img);
+                this.images.set(frameIndex, img);
+                
+                return img;
+            }
+
+            /**
+             * Preload initial frames (current + buffer)
+             */
+            preloadInitialFrames() {
+                // Load current frame first
+                this.createImageElement(this.currentFrame);
+                
+                // Preload buffer frames
+                for (let i = 1; i <= CONFIG.preloadBuffer; i++) {
+                    const nextFrame = (this.currentFrame + i) % this.frameCount;
+                    const prevFrame = (this.currentFrame - i + this.frameCount) % this.frameCount;
+                    
+                    setTimeout(() => this.createImageElement(nextFrame), i * 50);
+                    setTimeout(() => this.createImageElement(prevFrame), i * 50);
+                }
+            }
+
+            /**
+             * Preload frames adjacent to the given frame
+             */
+            preloadAdjacentFrames(frameIndex) {
+                for (let i = 1; i <= CONFIG.preloadBuffer; i++) {
+                    const nextFrame = (frameIndex + i) % this.frameCount;
+                    const prevFrame = (frameIndex - i + this.frameCount) % this.frameCount;
+                    
+                    if (!this.images.has(nextFrame)) {
+                        setTimeout(() => this.createImageElement(nextFrame), i * 100);
+                    }
+                    if (!this.images.has(prevFrame)) {
+                        setTimeout(() => this.createImageElement(prevFrame), i * 100);
+                    }
+                }
+            }
+
+            /**
+             * Switch to a specific frame
+             */
+            goToFrame(frameIndex) {
+                frameIndex = Math.max(0, Math.min(frameIndex, this.frameCount - 1));
+                
+                if (frameIndex === this.currentFrame) return;
+
+                // Hide current frame
+                const currentImg = this.images.get(this.currentFrame);
+                if (currentImg) {
+                    currentImg.classList.add('hidden');
+                }
+
+                this.currentFrame = frameIndex;
+
+                // Show new frame (create if doesn't exist)
+                let newImg = this.images.get(frameIndex);
+                if (!newImg) {
+                    newImg = this.createImageElement(frameIndex);
+                }
+                
+                if (newImg) {
+                    newImg.classList.remove('hidden');
+                    this.applyTransform(newImg);
+                }
+
+                this.updateUI();
+                this.preloadAdjacentFrames(frameIndex);
+            }
+
+            /**
+             * Apply current zoom and pan transform to an image
+             */
+            applyTransform(img) {
+                if (!img) return;
+                img.style.transform = `scale(${this.zoom}) translate(${this.panX}px, ${this.panY}px)`;
+            }
+
+            /**
+             * Apply transform to all visible images
+             */
+            applyTransformToAll() {
+                this.images.forEach((img) => {
+                    if (!img.classList.contains('hidden')) {
+                        this.applyTransform(img);
+                    }
+                });
+            }
+
+            /**
+             * Start drag operation
+             */
+            startDrag(e) {
+                e.preventDefault();
+                this.isDragging = true;
+                this.dragStartFrame = this.currentFrame;
+                this.container.classList.add('dragging');
+
+                const point = this.getEventPoint(e);
+                this.lastX = point.x;
+                this.lastY = point.y;
+
+                if (this.isPlaying) {
+                    this.pause();
+                }
+            }
+
+            /**
+             * Handle drag movement
+             */
+            drag(e) {
+                if (!this.isDragging) return;
+                e.preventDefault();
+
+                const point = this.getEventPoint(e);
+                const deltaX = point.x - this.lastX;
+                const deltaY = point.y - this.lastY;
+
+                if (this.zoom > 1) {
+                    // Pan when zoomed in
+                    this.panX += deltaX / this.zoom;
+                    this.panY += deltaY / this.zoom;
+                    this.applyTransformToAll();
+                } else {
+                    // Rotate when not zoomed
+                    const sensitivity = 2;
+                    const frameChange = Math.round(deltaX / sensitivity);
+                    
+                    if (frameChange !== 0) {
+                        const newFrame = (this.dragStartFrame + frameChange + this.frameCount * 100) % this.frameCount;
+                        this.goToFrame(newFrame);
+                        this.dragStartFrame = newFrame;
+                    }
+                }
+
+                this.lastX = point.x;
+                this.lastY = point.y;
+            }
+
+            /**
+             * End drag operation
+             */
+            endDrag() {
+                if (!this.isDragging) return;
+                this.isDragging = false;
+                this.container.classList.remove('dragging');
+            }
+
+            /**
+             * Get x,y coordinates from mouse or touch event
+             */
+            getEventPoint(e) {
+                if (e.touches && e.touches.length > 0) {
+                    return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+                return { x: e.clientX, y: e.clientY };
+            }
+
+            /**
+             * Handle mouse wheel for zooming
+             */
+            handleWheel(e) {
+                e.preventDefault();
+                const delta = e.deltaY > 0 ? -CONFIG.zoomStep : CONFIG.zoomStep;
+                this.setZoom(this.zoom + delta);
+            }
+
+            /**
+             * Handle touch gesture events for pinch zoom (Safari)
+             */
+            handleGestureStart(e) {
+                e.preventDefault();
+                this.initialZoom = this.zoom;
+            }
+
+            handleGestureChange(e) {
+                e.preventDefault();
+                this.setZoom(this.initialZoom * e.scale);
+            }
+
+            handleGestureEnd(e) {
+                e.preventDefault();
+            }
+
+            /**
+             * Set zoom level
+             */
+            setZoom(newZoom) {
+                this.zoom = Math.max(CONFIG.minZoom, Math.min(CONFIG.maxZoom, newZoom));
+                
+                // Reset pan if zoom is 1 or less
+                if (this.zoom <= 1) {
+                    this.panX = 0;
+                    this.panY = 0;
+                }
+                
+                this.applyTransformToAll();
+                this.updateZoomUI();
+            }
+
+            /**
+             * Zoom controls
+             */
+            zoomIn() {
+                this.setZoom(this.zoom + CONFIG.zoomStep);
+            }
+
+            zoomOut() {
+                this.setZoom(this.zoom - CONFIG.zoomStep);
+            }
+
+            resetZoom() {
+                this.zoom = 1;
+                this.panX = 0;
+                this.panY = 0;
+                this.applyTransformToAll();
+                this.updateZoomUI();
+            }
+
+            /**
+             * Toggle play/pause
+             */
+            togglePlay() {
+                if (this.isPlaying) {
+                    this.pause();
+                } else {
+                    this.play();
+                }
+            }
+
+            /**
+             * Start autoplay
+             */
+            play() {
+                this.isPlaying = true;
+                this.playInterval = setInterval(() => {
+                    const nextFrame = (this.currentFrame + 1) % this.frameCount;
+                    this.goToFrame(nextFrame);
+                }, CONFIG.autoplaySpeed);
+                this.updatePlayButton();
+            }
+
+            /**
+             * Pause autoplay
+             */
+            pause() {
+                this.isPlaying = false;
+                if (this.playInterval) {
+                    clearInterval(this.playInterval);
+                    this.playInterval = null;
+                }
+                this.updatePlayButton();
+            }
+
+            /**
+             * Scrub to position on progress bar
+             */
+            scrubToPosition(e) {
+                const rect = this.progressBar.getBoundingClientRect();
+                const percent = (e.clientX - rect.left) / rect.width;
+                const frame = Math.round(percent * (this.frameCount - 1));
+                this.goToFrame(frame);
+            }
+
+            /**
+             * Handle keyboard navigation
+             */
+            handleKeydown(e) {
+                switch (e.key) {
+                    case 'ArrowLeft':
+                        e.preventDefault();
+                        this.goToFrame((this.currentFrame - 1 + this.frameCount) % this.frameCount);
+                        break;
+                    case 'ArrowRight':
+                        e.preventDefault();
+                        this.goToFrame((this.currentFrame + 1) % this.frameCount);
+                        break;
+                    case ' ':
+                        e.preventDefault();
+                        this.togglePlay();
+                        break;
+                    case 'Escape':
+                        if (this.isFullscreen) {
+                            this.exitFullscreen();
+                        }
+                        break;
+                }
+            }
+
+            /**
+             * Handle progress bar keyboard navigation
+             */
+            handleProgressKeydown(e) {
+                switch (e.key) {
+                    case 'ArrowLeft':
+                        e.preventDefault();
+                        this.goToFrame(Math.max(0, this.currentFrame - 1));
+                        break;
+                    case 'ArrowRight':
+                        e.preventDefault();
+                        this.goToFrame(Math.min(this.frameCount - 1, this.currentFrame + 1));
+                        break;
+                }
+            }
+
+            /**
+             * Toggle fullscreen mode
+             */
+            toggleFullscreen() {
+                if (this.isFullscreen) {
+                    this.exitFullscreen();
+                } else {
+                    this.enterFullscreen();
+                }
+            }
+
+            /**
+             * Enter fullscreen mode
+             */
+            enterFullscreen() {
+                this.isFullscreen = true;
+                this.fullscreenOverlay.classList.add('active');
+                
+                // Move viewer content to fullscreen
+                const viewerClone = this.container.cloneNode(true);
+                viewerClone.className = 'viewer-main fullscreen-viewer';
+                viewerClone.style.height = '100%';
+                this.fullscreenViewer.appendChild(viewerClone);
+
+                // Copy current images and state
+                const currentImg = this.images.get(this.currentFrame);
+                if (currentImg) {
+                    const imgClone = currentImg.cloneNode(true);
+                    imgClone.classList.remove('hidden');
+                    this.applyTransform(imgClone);
+                    viewerClone.appendChild(imgClone);
+                }
+
+                // Request fullscreen on document
+                if (document.documentElement.requestFullscreen) {
+                    document.documentElement.requestFullscreen();
+                } else if (document.documentElement.webkitRequestFullscreen) {
+                    document.documentElement.webkitRequestFullscreen();
+                }
+
+                document.body.style.overflow = 'hidden';
+            }
+
+            /**
+             * Exit fullscreen mode
+             */
+            exitFullscreen() {
+                this.isFullscreen = false;
+                this.fullscreenOverlay.classList.remove('active');
+                this.fullscreenViewer.innerHTML = '';
+                document.body.style.overflow = '';
+
+                // Exit browser fullscreen
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                }
+            }
+
+            /**
+             * Handle fullscreen change events
+             */
+            handleFullscreenChange() {
+                const isFullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+                if (!isFullscreen && this.isFullscreen) {
+                    this.exitFullscreen();
+                }
+            }
+
+            /**
+             * Update UI elements
+             */
+            updateUI() {
+                // Update frame counter
+                this.frameCounter.textContent = `${this.currentFrame + 1} / ${this.frameCount}`;
+                
+                // Update progress bar
+                const percent = (this.currentFrame / (this.frameCount - 1)) * 100;
+                this.progressFill.style.width = `${percent}%`;
+                
+                this.updateZoomUI();
+            }
+
+            /**
+             * Update play/pause button
+             */
+            updatePlayButton() {
+                if (this.isPlaying) {
+                    this.playPauseBtn.innerHTML = `
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+                        </svg>
+                        Pause
+                    `;
+                } else {
+                    this.playPauseBtn.innerHTML = `
+                        <svg class="icon" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M8 5v14l11-7z"/>
+                        </svg>
+                        Play
+                    `;
+                }
+            }
+
+            /**
+             * Update zoom UI
+             */
+            updateZoomUI() {
+                this.zoomLevel.textContent = `${Math.round(this.zoom * 100)}%`;
+                this.zoomInBtn.disabled = this.zoom >= CONFIG.maxZoom;
+                this.zoomOutBtn.disabled = this.zoom <= CONFIG.minZoom;
+            }
+
+            /**
+             * Update status message
+             */
+            updateStatus() {
+                if (this.loadedCount === 0) {
+                    this.status.textContent = 'Loading...';
+                } else if (this.loadedCount < this.frameCount) {
+                    this.status.textContent = `Loaded ${this.loadedCount}/${this.frameCount} frames`;
+                } else {
+                    this.status.textContent = 'All frames loaded';
+                }
+            }
+
+            /**
+             * Reload viewer (for error recovery)
+             */
+            reload() {
+                // Clear existing images
+                this.images.clear();
+                this.loadedCount = 0;
+                
+                // Remove all image elements
+                const existingImages = this.container.querySelectorAll('.viewer-image');
+                existingImages.forEach(img => img.remove());
+                
+                // Reset state
+                this.currentFrame = 0;
+                this.zoom = 1;
+                this.panX = 0;
+                this.panY = 0;
+                
+                // Show loader
+                this.loader.classList.remove('hidden');
+                this.errorMessage.style.display = 'none';
+                
+                // Restart loading
+                this.preloadInitialFrames();
+                this.updateUI();
+            }
+
+            /**
+             * Clean up memory by removing distant frames
+             */
+            cleanupMemory() {
+                const keepFrames = CONFIG.preloadBuffer * 2 + 1;
+                if (this.images.size <= keepFrames) return;
+
+                this.images.forEach((img, frameIndex) => {
+                    const distance = Math.min(
+                        Math.abs(frameIndex - this.currentFrame),
+                        Math.abs(frameIndex - this.currentFrame + this.frameCount),
+                        Math.abs(frameIndex - this.currentFrame - this.frameCount)
+                    );
+                    
+                    if (distance > CONFIG.preloadBuffer) {
+                        img.remove();
+                        this.images.delete(frameIndex);
+                        this.loadedCount--;
+                    }
+                });
+            }
+        }
+
+        // Initialize the viewer when page loads
+        let viewer;
+        document.addEventListener('DOMContentLoaded', () => {
+            viewer = new ProductViewer360();
+            
+            // Auto-start if configured
+            if (CONFIG.autoplay) {
+                setTimeout(() => viewer.play(), 1000);
+            }
+            
+            // Periodic memory cleanup
+            setInterval(() => viewer.cleanupMemory(), 30000);
+        });
+    </script>
+</body>
+</html>
